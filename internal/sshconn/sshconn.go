@@ -1,3 +1,5 @@
+// Package sshconn provides SSH client connections and command execution
+// helpers over established sessions.
 package sshconn
 
 import (
@@ -17,6 +19,10 @@ type Conn struct {
 	client *ssh.Client
 }
 
+// Connect establishes an SSH client connection using connstr and the specified
+// private key file. If the key is passphrase-protected, it resolves the
+// public key (falling back to <keyfile>.pub), queries ssh-agent for the
+// matching signer, and closes the agent connection once dialing finishes.
 func Connect(connstr, keyfile string) (*Conn, error) {
 	user, addr, err := parseConnstr(connstr)
 	if err != nil {
@@ -65,6 +71,9 @@ type RunResult struct {
 	Error      error
 }
 
+// Run executes cmd on a new SSH session and waits for it to finish or for ctx
+// to be canceled. It captures stdout and stderr into RunResult and reports
+// exit status, signal, and execution errors.
 func (conn *Conn) Run(ctx context.Context, cmd string) (*RunResult, error) {
 	session, err := conn.client.NewSession()
 	if err != nil {
