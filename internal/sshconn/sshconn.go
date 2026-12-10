@@ -3,56 +3,54 @@ package sshconn
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
 
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 type Conn struct {
 	user   string
 	addr   string
-	agconn io.ReadWriteCloser
-	agent  agent.ExtendedAgent
 	client *ssh.Client
 }
 
-func Connect(connstr string) (*Conn, error) {
+func Connect(connstr, keyfile string) (*Conn, error) {
 	user, addr, err := parseConnstr(connstr)
 	if err != nil {
 		return nil, err
 	}
-	agentConn, err := dialAgent()
+
+	sig, closer, err := loadKeySigner(keyfile)
 	if err != nil {
 		return nil, err
 	}
-	agent := agent.NewClient(agentConn)
+	if closer != nil {
+		defer closer.Close()
+	}
+
 	hostKeyCallback, err := openKnownHosts()
 	if err != nil {
-		agentConn.Close()
 		return nil, err
 	}
+
 	config := &ssh.ClientConfig{
 		User: user,
 		Auth: []ssh.AuthMethod{
-			ssh.PublicKeysCallback(agent.Signers),
+			ssh.PublicKeys(sig),
 		},
 		HostKeyCallback: hostKeyCallback,
 	}
 	client, err := ssh.Dial("tcp", addr, config)
 	if err != nil {
-		agentConn.Close()
 		return nil, err
 	}
+
 	return &Conn{
 		user:   user,
 		addr:   addr,
-		agconn: agentConn,
-		agent:  agent,
 		client: client,
 	}, nil
 }
@@ -137,7 +135,6 @@ func (conn *Conn) waitSession(ctx context.Context, session *ssh.Session) error {
 
 func (conn *Conn) Close() {
 	conn.client.Close()
-	conn.agconn.Close()
 }
 
 func openKnownHosts() (ssh.HostKeyCallback, error) {

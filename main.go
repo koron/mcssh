@@ -11,11 +11,11 @@ import (
 
 func main() {
 	flag.Parse()
-	if flag.NArg() != 1 {
-		log.Fatal("require a SSH connection string")
+	if flag.NArg() != 2 {
+		log.Fatal("USAGE: sshconn <CONNECT_STRING> <KEY_FILE>")
 	}
 
-	conn, err := sshconn.Connect(flag.Arg(0))
+	conn, err := sshconn.Connect(flag.Arg(0), flag.Arg(1))
 	if err != nil {
 		log.Printf("failed to connect: %s", err)
 		return
