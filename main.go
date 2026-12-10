@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 
@@ -9,7 +10,12 @@ import (
 )
 
 func main() {
-	conn, err := sshconn.Connect("test@example.com")
+	flag.Parse()
+	if flag.NArg() != 1 {
+		log.Fatal("require a SSH connection string")
+	}
+
+	conn, err := sshconn.Connect(flag.Arg(0))
 	if err != nil {
 		log.Printf("failed to connect: %s", err)
 		return
@@ -21,12 +27,12 @@ func main() {
 		log.Printf("failed to run: %s", err)
 		return
 	}
-	fmt.Println(result.Stdout.String())
+	fmt.Printf("whoami -> %q\n", result.Stdout.String())
 
 	result2, err := conn.Run(context.Background(), "id")
 	if err != nil {
 		log.Printf("failed to run: %s", err)
 		return
 	}
-	fmt.Println(result2.Stdout.String())
+	fmt.Printf("id -> %q\n", result2.Stdout.String())
 }

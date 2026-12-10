@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -41,6 +42,8 @@ func Connect(connstr string) (*Conn, error) {
 		return nil, err
 	}
 	return &Conn{
+		user:   user,
+		addr:   addr,
 		agconn: agentConn,
 		agent:  agent,
 		client: client,
@@ -58,7 +61,6 @@ type RunResult struct {
 }
 
 func (conn *Conn) Run(ctx context.Context, cmd string) (*RunResult, error) {
-	// TODO: ctx を待つこと
 	session, err := conn.client.NewSession()
 	if err != nil {
 		return nil, err
@@ -73,8 +75,7 @@ func (conn *Conn) Run(ctx context.Context, cmd string) (*RunResult, error) {
 		return nil, err
 	}
 
-	// exitエラーとcopyエラーがありうる
-	if err := session.Wait(); err != nil {
+	if err = conn.waitSession(ctx, session); err != nil {
 		switch e := err.(type) {
 		case *ssh.ExitError:
 			wm := e.Waitmsg
@@ -86,7 +87,7 @@ func (conn *Conn) Run(ctx context.Context, cmd string) (*RunResult, error) {
 				Signal:     wm.Signal(),
 				Error:      err,
 			}, nil
-		case *ssh.ExitMissingError:
+		default:
 			return &RunResult{
 				OK:         false,
 				Stdout:     &stdout,
@@ -94,8 +95,6 @@ func (conn *Conn) Run(ctx context.Context, cmd string) (*RunResult, error) {
 				ExitStatus: -1,
 				Error:      err,
 			}, nil
-		default:
-			return nil, err
 		}
 	}
 
@@ -110,4 +109,26 @@ func (conn *Conn) Run(ctx context.Context, cmd string) (*RunResult, error) {
 func (conn *Conn) Close() {
 	conn.client.Close()
 	conn.agconn.Close()
+}
+
+func (conn *Conn) waitSession(ctx context.Context, session *ssh.Session) error {
+	waitCh := make(chan error, 1)
+	go func() {
+		waitCh <- session.Wait()
+	}()
+	select {
+	case err := <-waitCh:
+		return err
+	case <-ctx.Done():
+		session.Signal(ssh.SIGKILL)
+		timer := time.NewTimer(500 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case err := <-waitCh:
+			return err
+		case <-timer.C:
+			session.Close()
+			return <-waitCh
+		}
+	}
 }
