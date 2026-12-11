@@ -60,7 +60,7 @@ func main() {
 func run() error {
 	flag.Parse()
 	if flag.NArg() != 2 {
-		log.Fatal("USAGE: mcssh <CONNECT_STRING> <KEY_FILE>")
+		return errors.New("USAGE: mcssh <CONNECT_STRING> <KEY_FILE>")
 	}
 
 	conn, err := sshconn.Connect(flag.Arg(0), flag.Arg(1))
