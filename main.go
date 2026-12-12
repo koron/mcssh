@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -14,7 +15,9 @@ import (
 var globalConn *sshconn.Conn
 
 type RunInput struct {
-	Command string `json:"command" jsonschema:"non-interactive shell command to execute on the remote server"`
+	Command        string `json:"command" jsonschema:"non-interactive shell command to execute on the remote server"`
+	SuppressStderr bool   `json:"suppress_stderr,omitempty" jsonschema:"if true, omit stderr from the returned output"`
+	MaxStdoutBytes int    `json:"max_stdout_bytes,omitempty" jsonschema:"maximum number of bytes to return from stdout (0 means no limit)"`
 }
 
 type RunOutput struct {
@@ -34,14 +37,25 @@ func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mc
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, &RunOutput{
+	output := RunOutput{
 		OK:         result.OK,
-		Stdout:     result.Stdout.String(),
-		Stderr:     result.Stderr.String(),
+		Stdout:     limitBytesString(result.Stdout, input.MaxStdoutBytes),
 		ExitStatus: result.ExitStatus,
 		Signal:     result.Signal,
 		Error:      errToStr(result.Error),
-	}, nil
+	}
+	if !input.SuppressStderr {
+		output.Stderr = result.Stderr.String()
+	}
+	return nil, &output, nil
+}
+
+func limitBytesString(bb *bytes.Buffer, maxBytes int) string {
+	b := bb.Bytes()
+	if maxBytes <= 0 || len(b) <= maxBytes {
+		return string(b)
+	}
+	return string(b[:maxBytes])
 }
 
 func errToStr(err error) string {
