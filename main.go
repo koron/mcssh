@@ -7,12 +7,18 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
+	"os"
+	"time"
 
 	"github.com/koron/mcssh/internal/sshconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var globalConn *sshconn.Conn
+var (
+	globalConn *sshconn.Conn
+	runlog     *slog.Logger
+)
 
 type RunInput struct {
 	Command        string `json:"command" jsonschema:"non-interactive shell command to execute on the remote server"`
@@ -33,10 +39,27 @@ func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mc
 	if globalConn == nil {
 		return nil, nil, errors.New("no SSH connections established")
 	}
+
+	start := time.Now()
 	result, err := globalConn.Run(ctx, input.Command)
 	if err != nil {
 		return nil, nil, err
 	}
+	dur := time.Since(start)
+	runlog.Info("run",
+		slog.Time("start_at", start),
+		slog.Duration("duration_ns", dur),
+		slog.String("user", globalConn.User()),
+		slog.String("addr", globalConn.Addr()),
+		slog.String("command", input.Command),
+		slog.Bool("ok", result.OK),
+		slog.String("stdout", result.Stdout.String()),
+		slog.String("stderr", result.Stderr.String()),
+		slog.Int("exit_status", result.ExitStatus),
+		slog.String("signal", result.Signal),
+		slog.String("error", errToStr(result.Error)),
+	)
+
 	output := RunOutput{
 		OK:         result.OK,
 		Stdout:     limitBytesString(result.Stdout, input.MaxStdoutBytes),
@@ -76,6 +99,21 @@ func run() error {
 	if flag.NArg() != 2 {
 		return errors.New("USAGE: mcssh <CONNECT_STRING> <KEY_FILE>")
 	}
+
+	runlogf, err := os.OpenFile("mcssh-runlog.jsonl", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err != nil {
+		return err
+	}
+	defer runlogf.Close()
+	runlog = slog.New(slog.NewJSONHandler(runlogf, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			switch a.Key {
+			case slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey:
+				return slog.Attr{}
+			}
+			return a
+		},
+	}))
 
 	conn, err := sshconn.Connect(flag.Arg(0), flag.Arg(1))
 	if err != nil {

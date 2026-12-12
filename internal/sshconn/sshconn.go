@@ -19,6 +19,9 @@ type Conn struct {
 	client *ssh.Client
 }
 
+func (conn *Conn) User() string { return conn.user }
+func (conn *Conn) Addr() string { return conn.addr }
+
 // Connect establishes an SSH client connection using connstr and the specified
 // private key file. If the key is passphrase-protected, it resolves the
 // public key (falling back to <keyfile>.pub), queries ssh-agent for the
