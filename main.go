@@ -21,6 +21,7 @@ var (
 )
 
 type RunInput struct {
+	Host           string `json:"host" jsonschema:"target host name defined in configuration (empty for single-connection mode or default host)"`
 	Command        string `json:"command" jsonschema:"non-interactive shell command to execute on the remote server"`
 	SuppressStderr bool   `json:"suppress_stderr,omitempty" jsonschema:"if true, omit stderr from the returned output"`
 	MaxStdoutBytes int    `json:"max_stdout_bytes,omitempty" jsonschema:"maximum number of bytes to return from stdout (0 means no limit)"`
@@ -36,12 +37,13 @@ type RunOutput struct {
 }
 
 func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mcp.CallToolResult, *RunOutput, error) {
-	if globalConn == nil {
-		return nil, nil, errors.New("no SSH connections established")
+	conn, err := getConn(ctx, input.Host)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	start := time.Now()
-	result, err := globalConn.Run(ctx, input.Command)
+	result, err := conn.Run(ctx, input.Command)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -49,8 +51,9 @@ func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mc
 	runlog.Info("run",
 		slog.Time("start_at", start),
 		slog.Duration("duration_ns", dur),
-		slog.String("user", globalConn.User()),
-		slog.String("addr", globalConn.Addr()),
+		slog.String("host", input.Host),
+		slog.String("user", conn.User()),
+		slog.String("addr", conn.Addr()),
 		slog.String("command", input.Command),
 		slog.Bool("ok", result.OK),
 		slog.String("stdout", result.Stdout.String()),
@@ -71,6 +74,14 @@ func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mc
 		output.Stderr = result.Stderr.String()
 	}
 	return nil, &output, nil
+}
+
+func getConn(ctx context.Context, hostname string) (*sshconn.Conn, error) {
+	// TODO: Establish an SSH connection using a host name
+	if globalConn == nil {
+		return nil, errors.New("no SSH connections established")
+	}
+	return globalConn, nil
 }
 
 func limitBytesString(bb *bytes.Buffer, maxBytes int) string {
