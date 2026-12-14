@@ -5,6 +5,7 @@ package sshconn
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -143,8 +144,26 @@ func (conn *Conn) waitSession(ctx context.Context, session *ssh.Session) error {
 	}
 }
 
-func (conn *Conn) Close() {
-	conn.client.Close()
+const keepAliveMessage = "keepalive@openssh.com"
+
+func (conn *Conn) Ping(ctx context.Context) error {
+	ctx2, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	pingCh := make(chan error, 1)
+	go func() {
+		_, _, err := conn.client.SendRequest(keepAliveMessage, true, nil)
+		pingCh <- err
+	}()
+	select {
+	case err := <-pingCh:
+		return err
+	case <-ctx2.Done():
+		return errors.Join(ctx2.Err(), conn.Close())
+	}
+}
+
+func (conn *Conn) Close() error {
+	return conn.client.Close()
 }
 
 func openKnownHosts() (ssh.HostKeyCallback, error) {

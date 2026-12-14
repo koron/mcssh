@@ -61,6 +61,8 @@ func runTool(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*m
 	if err != nil {
 		return nil, nil, err
 	}
+	globalPool.Touch(host)
+
 	dur := time.Since(start)
 	runlog.Info("run",
 		slog.Time("start_at", start),

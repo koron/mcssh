@@ -20,8 +20,12 @@ type Pool struct {
 }
 
 type conn struct {
+	mu      sync.Mutex
+	connstr string
+	keyspec string
 	conn    *sshconn.Conn
 	lastUse time.Time
+	reconnectErr     error
 }
 
 func New(hosts map[string]config.Host, defaultHost string) *Pool {
@@ -34,44 +38,106 @@ func New(hosts map[string]config.Host, defaultHost string) *Pool {
 
 func (p *Pool) Close() error {
 	p.mu.Lock()
-	for _, conn := range p.conns {
-		conn.conn.Close()
+	for _, c := range p.conns {
+		if c.conn != nil {
+			c.conn.Close()
+		}
 	}
 	clear(p.conns)
 	p.mu.Unlock()
 	return nil
 }
 
-func (p *Pool) Get(ctx context.Context, hostname string) (*sshconn.Conn, error) {
-	p.mu.RLock()
-	if conn, ok := p.conns[hostname]; ok {
-		conn.lastUse = time.Now()
-		p.mu.RUnlock()
-		return conn.conn, nil
-	}
-	p.mu.RUnlock()
+const (
+	pingInterval  = time.Minute
+	reconnectWait = 500 * time.Millisecond
+)
 
+func (p *Pool) Get(ctx context.Context, hostname string) (*sshconn.Conn, error) {
+	c, err := p.getConn(ctx, hostname)
+	if err != nil {
+		return nil, err
+	}
+	if c.conn == nil {
+		return nil, fmt.Errorf("reconnection to host %s has been failed: %w", hostname, c.reconnectErr)
+	}
+	if time.Since(c.lastUse) < pingInterval {
+		return c.conn, nil
+	}
+	err = c.conn.Ping(ctx)
+	if err == nil {
+		c.touch()
+		return c.conn, nil
+	}
+
+	// Reconnect the conn
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.connect(ctx); err != nil {
+		c.reconnectErr = err
+		return nil, err
+	}
+	return c.conn, nil
+}
+
+func (p *Pool) getConn(ctx context.Context, hostname string) (*conn, error) {
+	if c, ok := p.get(hostname); ok {
+		return c, nil
+	}
+
+	// Re-verification after acquired a write lock
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	// Re-verification before acquiring a write lock
-	if conn, ok := p.conns[hostname]; ok {
-		conn.lastUse = time.Now()
-		return conn.conn, nil
+	if c, ok := p.conns[hostname]; ok {
+		return c, nil
 	}
 
 	host, ok := p.hosts[hostname]
 	if !ok {
 		return nil, fmt.Errorf("unknown host. available hosts can be checked using the list_hosts tool: %s", hostname)
 	}
-
-	connstr := fmt.Sprintf("%s@%s", host.User, host.Addr)
-	c, err := sshconn.Connect(connstr, host.Key)
+	c := &conn{
+		connstr: fmt.Sprintf("%s@%s", host.User, host.Addr),
+		keyspec: host.Key,
+	}
+	err := c.connect(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to %q: %w", connstr, err)
+		return nil, fmt.Errorf("failed to connect to %q: %w", c.connstr, err)
 	}
-	p.conns[hostname] = &conn{
-		conn:    c,
-		lastUse: time.Now(),
-	}
+	p.conns[hostname] = c
 	return c, nil
+}
+
+func (p *Pool) get(hostname string) (*conn, bool) {
+	p.mu.RLock()
+	c, ok := p.conns[hostname]
+	p.mu.RUnlock()
+	return c, ok
+}
+
+func (p *Pool) Touch(hostname string) {
+	if c, ok := p.get(hostname); ok {
+		c.touch()
+	}
+}
+
+func (c *conn) touch() {
+	c.mu.Lock()
+	c.lastUse = time.Now()
+	c.mu.Unlock()
+}
+
+func (c *conn) connect(ctx context.Context) error {
+	if c.conn != nil {
+		c.conn.Close()
+		c.conn = nil
+		time.Sleep(reconnectWait)
+	}
+	sc, err := sshconn.Connect(c.connstr, c.keyspec)
+	if err != nil {
+		return fmt.Errorf("failed to connect to %q: %w", c.connstr, err)
+	}
+	c.conn = sc
+	c.lastUse = time.Now()
+	return nil
 }
