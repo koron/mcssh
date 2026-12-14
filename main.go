@@ -3,21 +3,22 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"log/slog"
 	"os"
 	"time"
 
-	"github.com/koron/mcssh/internal/sshconn"
+	"github.com/koron/mcssh/internal/config"
+	"github.com/koron/mcssh/internal/connpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var (
-	globalConn *sshconn.Conn
-	runlog     *slog.Logger
+	globalConfig *config.Config
+	globalPool   *connpool.Pool
+
+	runlog *slog.Logger
 )
 
 type RunInput struct {
@@ -37,7 +38,7 @@ type RunOutput struct {
 }
 
 func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mcp.CallToolResult, *RunOutput, error) {
-	conn, err := getConn(ctx, input.Host)
+	conn, err := globalPool.Get(ctx, input.Host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -45,6 +46,7 @@ func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mc
 	start := time.Now()
 	result, err := conn.Run(ctx, input.Command)
 	if err != nil {
+		log.Printf("failed to run: %s", err)
 		return nil, nil, err
 	}
 	dur := time.Since(start)
@@ -76,14 +78,6 @@ func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mc
 	return nil, &output, nil
 }
 
-func getConn(ctx context.Context, hostname string) (*sshconn.Conn, error) {
-	// TODO: Establish an SSH connection using a host name
-	if globalConn == nil {
-		return nil, errors.New("no SSH connections established")
-	}
-	return globalConn, nil
-}
-
 func limitBytesString(bb *bytes.Buffer, maxBytes int) string {
 	b := bb.Bytes()
 	if maxBytes <= 0 || len(b) <= maxBytes {
@@ -105,13 +99,21 @@ func main() {
 	}
 }
 
-func run() error {
-	flag.Parse()
-	if flag.NArg() != 2 {
-		return errors.New("USAGE: mcssh <CONNECT_STRING> <KEY_FILE>")
-	}
+const (
+	defaultRunlog = "mcssh-runlog.jsonl"
+	defaultConfig = "mcssh.conf"
+)
 
-	runlogf, err := os.OpenFile("mcssh-runlog.jsonl", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+func run() error {
+	var (
+		optRunlog string
+		optConfig string
+	)
+	flag.StringVar(&optRunlog, "runlog", defaultRunlog, `log file of executed commands`)
+	flag.StringVar(&optConfig, "config", defaultConfig, `configuration JSON file`)
+	flag.Parse()
+
+	runlogf, err := os.OpenFile(optRunlog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
 		return err
 	}
@@ -126,13 +128,22 @@ func run() error {
 		},
 	}))
 
-	conn, err := sshconn.Connect(flag.Arg(0), flag.Arg(1))
+	cnf, err := config.LoadFile(optConfig)
 	if err != nil {
-		return fmt.Errorf("failed to connect: %w", err)
+		if !os.IsNotExist(err) {
+			return err
+		}
+		// Setup dummy configuration
+		cnf = &config.Config{}
 	}
-	defer conn.Close()
+	globalConfig = cnf
 
-	globalConn = conn
+	globalPool = connpool.New(globalConfig.Hosts)
+
+	// TODO:
+	//if flag.NArg() != 2 {
+	//	return errors.New("USAGE: mcssh <CONNECT_STRING> <KEY_FILE>")
+	//}
 
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "ssh",
