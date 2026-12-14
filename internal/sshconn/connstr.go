@@ -8,9 +8,9 @@ import (
 
 const defaultSSHPort = "22"
 
-// parseConnstr parses a "[user@]host[:port]" connection string into a non-empty user
+// ParseConnstr parses a "[user@]host[:port]" connection string into a non-empty user
 // and a dialable "host:port" address, returning an error if user is omitted.
-func parseConnstr(connstr string) (user, addr string, err error) {
+func ParseConnstr(connstr string) (user, addr string, err error) {
 	s := strings.TrimSpace(connstr)
 	if s == "" {
 		return "", "", fmt.Errorf("empty connection string")

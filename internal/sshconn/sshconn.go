@@ -24,21 +24,19 @@ func (conn *Conn) Addr() string { return conn.addr }
 
 // Connect establishes an SSH client connection using connstr and the specified
 // private key file. If the key is passphrase-protected, it resolves the
-// public key (falling back to <keyfile>.pub), queries ssh-agent for the
+// public key (falling back to <keyspec>.pub), queries ssh-agent for the
 // matching signer, and closes the agent connection once dialing finishes.
-func Connect(connstr, keyfile string) (*Conn, error) {
-	user, addr, err := parseConnstr(connstr)
+func Connect(connstr, keyspec string) (*Conn, error) {
+	user, addr, err := ParseConnstr(connstr)
 	if err != nil {
 		return nil, err
 	}
 
-	sig, closer, err := loadKeySigner(keyfile)
+	sig, err := parseKeyspec(keyspec)
 	if err != nil {
 		return nil, err
 	}
-	if closer != nil {
-		defer closer.Close()
-	}
+	defer sig.Close()
 
 	hostKeyCallback, err := openKnownHosts()
 	if err != nil {

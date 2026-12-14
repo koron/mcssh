@@ -4,6 +4,8 @@ default.pgo
 tags
 tmp/
 
+mcssh.conf
+
 *-runlog.jsonl
 
 # based on: github.com/koron-go/_skeleton/.gitignore
