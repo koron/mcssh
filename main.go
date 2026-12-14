@@ -27,7 +27,7 @@ var (
 )
 
 type RunInput struct {
-	Host           string `json:"host" jsonschema:"target host name defined in configuration (empty for single-connection mode or default host)"`
+	Host           string `json:"host" jsonschema:"target host name defined in configuration; empty uses the default host if configured (see list_hosts)"`
 	Command        string `json:"command" jsonschema:"non-interactive shell command to execute on the remote server"`
 	SuppressStderr bool   `json:"suppress_stderr,omitempty" jsonschema:"if true, omit stderr from the returned output"`
 	MaxStdoutBytes int    `json:"max_stdout_bytes,omitempty" jsonschema:"maximum number of bytes to return from stdout (0 means no limit)"`
@@ -59,14 +59,13 @@ func runTool(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*m
 	start := time.Now()
 	result, err := conn.Run(ctx, input.Command)
 	if err != nil {
-		log.Printf("failed to run: %s", err)
 		return nil, nil, err
 	}
 	dur := time.Since(start)
 	runlog.Info("run",
 		slog.Time("start_at", start),
 		slog.Duration("duration_ns", dur),
-		slog.String("host", input.Host),
+		slog.String("host", host),
 		slog.String("user", conn.User()),
 		slog.String("addr", conn.Addr()),
 		slog.String("command", input.Command),
@@ -103,8 +102,8 @@ type ListHostsInput struct {
 }
 
 type ListHostsOutput struct {
-	Hosts       []string `json:"hosts" jsonschema:"list of configured host names available for the run tool"`
-	DefaultHost string   `json:"default_host", jsonschema:"host used when the host argument is empty"`
+	Hosts       []string `json:"hosts" jsonschema:"available host names that can be passed as host to the run tool"`
+	DefaultHost string   `json:"default_host" jsonschema:"default host name used when host is omitted in run"`
 }
 
 func listHostsTool(ctx context.Context, req *mcp.CallToolRequest, input *ListHostsInput) (*mcp.CallToolResult, *ListHostsOutput, error) {
