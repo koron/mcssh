@@ -143,6 +143,13 @@ func (conn *Conn) waitSession(ctx context.Context, session *ssh.Session) error {
 	}
 }
 
+const keepAliveMessage = "keepalive@openssh.com"
+
+func (conn *Conn) Ping(ctx context.Context) error {
+	_, _, err := conn.client.SendRequest(keepAliveMessage, true, nil)
+	return err
+}
+
 func (conn *Conn) Close() {
 	conn.client.Close()
 }
