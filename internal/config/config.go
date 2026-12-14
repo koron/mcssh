@@ -3,6 +3,7 @@ package config
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"os"
 )
 
@@ -20,13 +21,13 @@ type Host struct {
 func LoadFile(name string) (*Config, error) {
 	f, err := os.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to open config file: %s: %w", name, err)
 	}
 	defer f.Close()
 	var config Config
 	err = json.UnmarshalRead(f, &config)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to unmarshal JSON config file: %s: %w", name, err)
 	}
 
 	// Fix hosts

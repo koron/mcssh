@@ -58,7 +58,7 @@ func (p *Pool) Get(ctx context.Context, hostname string) (*sshconn.Conn, error) 
 
 	host, ok := p.hosts[hostname]
 	if !ok {
-		return nil, fmt.Errorf("unknown host: %s", hostname)
+		return nil, fmt.Errorf("unknown host. available hosts can be checked using the list_hosts tool: %s", hostname)
 	}
 
 	connstr := fmt.Sprintf("%s@%s:%d", host.User, host.Addr, host.Port)
