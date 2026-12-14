@@ -2,7 +2,7 @@
 package config
 
 import (
-	"encoding/json/v2"
+	"encoding/json"
 	"fmt"
 	"os"
 )
@@ -25,7 +25,7 @@ func LoadFile(name string) (*Config, error) {
 	}
 	defer f.Close()
 	var config Config
-	err = json.UnmarshalRead(f, &config)
+	err = json.NewDecoder(f).Decode(&config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unmarshal JSON config file: %s: %w", name, err)
 	}
