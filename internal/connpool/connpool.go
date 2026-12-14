@@ -39,7 +39,9 @@ func New(hosts map[string]config.Host, defaultHost string) *Pool {
 func (p *Pool) Close() error {
 	p.mu.Lock()
 	for _, c := range p.conns {
-		c.conn.Close()
+		if c.conn != nil {
+			c.conn.Close()
+		}
 	}
 	clear(p.conns)
 	p.mu.Unlock()
