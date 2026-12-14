@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"log/slog"
 	"maps"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/koron/mcssh/internal/config"
 	"github.com/koron/mcssh/internal/connpool"
+	"github.com/koron/mcssh/internal/sshconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,7 +43,15 @@ type RunOutput struct {
 }
 
 func runTool(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mcp.CallToolResult, *RunOutput, error) {
-	conn, err := globalPool.Get(ctx, input.Host)
+	host := input.Host
+	if host == "" {
+		host = globalConfig.DefaultHost
+	}
+	if host == "" {
+		return nil, nil, fmt.Errorf("default_host is not configured")
+	}
+
+	conn, err := globalPool.Get(ctx, host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -92,7 +103,8 @@ type ListHostsInput struct {
 }
 
 type ListHostsOutput struct {
-	Hosts []string `json:"hosts" jsonschema:"list of configured host names available for the run tool"`
+	Hosts       []string `json:"hosts" jsonschema:"list of configured host names available for the run tool"`
+	DefaultHost string   `json:"default_host", jsonschema:"host used when the host argument is empty"`
 }
 
 func listHostsTool(ctx context.Context, req *mcp.CallToolRequest, input *ListHostsInput) (*mcp.CallToolResult, *ListHostsOutput, error) {
@@ -117,17 +129,38 @@ func main() {
 const (
 	defaultRunlog = "mcssh-runlog.jsonl"
 	defaultConfig = "mcssh.conf"
+
+	defaultDefaultHost = "_defaulthost_"
 )
 
 func run() error {
 	var (
 		optRunlog string
 		optConfig string
+		optHost   *config.Host
 	)
 	flag.StringVar(&optRunlog, "runlog", defaultRunlog, `log file of executed commands`)
 	flag.StringVar(&optConfig, "config", defaultConfig, `configuration JSON file`)
 	flag.Parse()
 
+	switch flag.NArg() {
+	case 0:
+
+	case 2:
+		user, addr, err := sshconn.ParseConnstr(flag.Arg(0))
+		if err != nil {
+			return fmt.Errorf("invalid connect string: %w", err)
+		}
+		optHost = &config.Host{
+			Addr: addr,
+			User: user,
+			Key:  flag.Arg(1),
+		}
+	default:
+		return errors.New("please provide either 0 or 2 arguments")
+	}
+
+	// Setup runlog
 	runlogf, err := os.OpenFile(optRunlog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
 		return err
@@ -143,6 +176,7 @@ func run() error {
 		},
 	}))
 
+	// Setup entire configuration
 	cnf, err := config.LoadFile(optConfig)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -152,14 +186,20 @@ func run() error {
 		cnf = &config.Config{}
 	}
 	globalConfig = cnf
+	// If a connection target is specified via arguments, the `Hosts` entry in
+	// the configuration file is overwritten to restrict the connection to that
+	// target.
+	if optHost != nil {
+		globalConfig.Hosts = map[string]config.Host{
+			defaultDefaultHost: *optHost,
+		}
+		globalConfig.DefaultHost = defaultDefaultHost
+	}
 
-	globalPool = connpool.New(globalConfig.Hosts)
+	// Setup SSH connection pool
+	globalPool = connpool.New(globalConfig.Hosts, globalConfig.DefaultHost)
 
-	// TODO:
-	//if flag.NArg() != 2 {
-	//	return errors.New("USAGE: mcssh <CONNECT_STRING> <KEY_FILE>")
-	//}
-
+	// Setup MCP server, and run it
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "ssh",
 		Version: "v0.0.1",

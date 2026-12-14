@@ -13,8 +13,10 @@ import (
 
 type Pool struct {
 	mu    sync.RWMutex
-	hosts map[string]config.Host
 	conns map[string]*conn
+
+	hosts       map[string]config.Host
+	defaultHost string
 }
 
 type conn struct {
@@ -22,10 +24,11 @@ type conn struct {
 	lastUse time.Time
 }
 
-func New(hosts map[string]config.Host) *Pool {
+func New(hosts map[string]config.Host, defaultHost string) *Pool {
 	return &Pool{
-		hosts: hosts,
-		conns: make(map[string]*conn),
+		conns:       make(map[string]*conn),
+		hosts:       hosts,
+		defaultHost: defaultHost,
 	}
 }
 
@@ -61,7 +64,7 @@ func (p *Pool) Get(ctx context.Context, hostname string) (*sshconn.Conn, error) 
 		return nil, fmt.Errorf("unknown host. available hosts can be checked using the list_hosts tool: %s", hostname)
 	}
 
-	connstr := fmt.Sprintf("%s@%s:%d", host.User, host.Addr, host.Port)
+	connstr := fmt.Sprintf("%s@%s", host.User, host.Addr)
 	c, err := sshconn.Connect(connstr, host.Key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to %q: %w", connstr, err)

@@ -27,7 +27,7 @@ func (conn *Conn) Addr() string { return conn.addr }
 // public key (falling back to <keyspec>.pub), queries ssh-agent for the
 // matching signer, and closes the agent connection once dialing finishes.
 func Connect(connstr, keyspec string) (*Conn, error) {
-	user, addr, err := parseConnstr(connstr)
+	user, addr, err := ParseConnstr(connstr)
 	if err != nil {
 		return nil, err
 	}
