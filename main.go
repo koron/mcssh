@@ -6,7 +6,9 @@ import (
 	"flag"
 	"log"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/koron/mcssh/internal/config"
@@ -37,7 +39,7 @@ type RunOutput struct {
 	Error      string `json:"error" jsonschema:"error message if execution failed, was canceled, or timed out; empty otherwise"`
 }
 
-func runCmd(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mcp.CallToolResult, *RunOutput, error) {
+func runTool(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mcp.CallToolResult, *RunOutput, error) {
 	conn, err := globalPool.Get(ctx, input.Host)
 	if err != nil {
 		return nil, nil, err
@@ -84,6 +86,19 @@ func limitBytesString(bb *bytes.Buffer, maxBytes int) string {
 		return string(b)
 	}
 	return string(b[:maxBytes])
+}
+
+type ListHostsInput struct {
+}
+
+type ListHostsOutput struct {
+	Hosts []string `json:"hosts" jsonschema:"list of configured host names available for the run tool"`
+}
+
+func listHostsTool(ctx context.Context, req *mcp.CallToolRequest, input *ListHostsInput) (*mcp.CallToolResult, *ListHostsOutput, error) {
+	return nil, &ListHostsOutput{
+		Hosts: slices.Sorted(maps.Keys(globalConfig.Hosts)),
+	}, nil
 }
 
 func errToStr(err error) string {
@@ -152,7 +167,11 @@ func run() error {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "run",
 		Description: "run a non-interactive command over the connected SSH session",
-	}, runCmd)
+	}, runTool)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "list_hosts",
+		Description: "retrieve the list of hosts that can be specified for the run tool",
+	}, listHostsTool)
 	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		return err
 	}
