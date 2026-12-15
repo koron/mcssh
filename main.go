@@ -110,7 +110,8 @@ type ListHostsOutput struct {
 
 func listHostsTool(ctx context.Context, req *mcp.CallToolRequest, input *ListHostsInput) (*mcp.CallToolResult, *ListHostsOutput, error) {
 	return nil, &ListHostsOutput{
-		Hosts: slices.Sorted(maps.Keys(globalConfig.Hosts)),
+		Hosts:       slices.Sorted(maps.Keys(globalConfig.Hosts)),
+		DefaultHost: globalConfig.DefaultHost,
 	}, nil
 }
 
