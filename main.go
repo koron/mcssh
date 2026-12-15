@@ -27,19 +27,19 @@ var (
 )
 
 type RunInput struct {
-	Host           string `json:"host" jsonschema:"target host name defined in configuration; empty uses the default host if configured (see list_hosts)"`
-	Command        string `json:"command" jsonschema:"non-interactive shell command to execute on the remote server"`
-	SuppressStderr bool   `json:"suppress_stderr,omitempty" jsonschema:"if true, omit stderr from the returned output"`
-	MaxStdoutBytes int    `json:"max_stdout_bytes,omitempty" jsonschema:"maximum number of bytes to return from stdout (0 means no limit)"`
+	Host           string `json:"host" jsonschema:"target host name; empty uses default host (see list_hosts)"`
+	Command        string `json:"command" jsonschema:"non-interactive shell command to run"`
+	SuppressStderr bool   `json:"suppress_stderr,omitempty" jsonschema:"drop stderr from output"`
+	MaxStdoutBytes int    `json:"max_stdout_bytes,omitempty" jsonschema:"max stdout bytes (0 for unlimited)"`
 }
 
 type RunOutput struct {
-	OK         bool   `json:"ok" jsonschema:"true if the command completed with exit status 0 and no error"`
-	Stdout     string `json:"stdout" jsonschema:"standard output captured from the command"`
-	Stderr     string `json:"stderr" jsonschema:"standard error captured from the command"`
-	ExitStatus int    `json:"exit_status" jsonschema:"process exit status code (0 on success, non-zero on failure; -1 if terminated without messages)"`
-	Signal     string `json:"signal" jsonschema:"signal name if the process was terminated by a signal, otherwise empty"`
-	Error      string `json:"error" jsonschema:"error message if execution failed, was canceled, or timed out; empty otherwise"`
+	OK         bool   `json:"ok" jsonschema:"true on exit status 0 without error (unaffected by suppress_stderr)"`
+	Stdout     string `json:"stdout" jsonschema:"captured stdout (truncated if over max_stdout_bytes)"`
+	Stderr     string `json:"stderr" jsonschema:"captured stderr (empty if suppress_stderr is true)"`
+	ExitStatus int    `json:"exit_status" jsonschema:"exit status (0: success, non-zero: failure, -1: terminated without status)"`
+	Signal     string `json:"signal" jsonschema:"signal name if terminated by signal, else empty"`
+	Error      string `json:"error" jsonschema:"error detail on failure, cancel, or timeout, else empty"`
 }
 
 func runTool(ctx context.Context, req *mcp.CallToolRequest, input *RunInput) (*mcp.CallToolResult, *RunOutput, error) {
