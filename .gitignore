@@ -4,7 +4,7 @@ default.pgo
 tags
 tmp/
 
-mcssh.conf
+mcssh.json
 
 *-runlog.jsonl
 

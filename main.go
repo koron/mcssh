@@ -129,7 +129,7 @@ func main() {
 
 const (
 	defaultRunlog = "mcssh-runlog.jsonl"
-	defaultConfig = "mcssh.conf"
+	defaultConfig = "mcssh.json"
 
 	defaultDefaultHost = "_defaulthost_"
 )
